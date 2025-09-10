@@ -1,0 +1,248 @@
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:winekeeper/models/audit_session.dart';
+import 'package:winekeeper/models/wine_card.dart';
+import 'package:winekeeper/models/wine_bottle.dart';
+
+/// Модель отчета по ревизии для структурирования данных перед экспортом
+class AuditReport {
+  final AuditSession audit;
+  final List<AuditReportRow> rows;
+  final AuditReportSummary summary;
+
+  AuditReport({
+    required this.audit,
+    required this.rows,
+    required this.summary,
+  });
+
+  /// Создает отчет из данных ревизии
+  static Future<AuditReport> fromAuditSession(AuditSession audit) async {
+    final cardsBox = Hive.box<WineCard>('wine_cards');
+    final bottlesBox = Hive.box<WineBottle>('wine_bottles');
+    final rows = <AuditReportRow>[];
+
+    int totalExpectedBottles = 0;
+    int totalActualBottles = 0;
+    double totalExpectedLiters = 0.0;
+    double totalActualLiters = 0.0;
+    int discrepancyCount = 0;
+
+    // Создаем карты данных из ревизии
+    final expectedData = <String, int>{};
+    final scannedData = <String, int>{};
+
+    // Заполняем ожидаемые данные из снапшота
+    if (audit.snapshotData.isNotEmpty) {
+      for (final entry in audit.snapshotData.entries) {
+        expectedData[entry.key] = entry.value;
+      }
+    }
+
+    // Заполняем фактические данные из результатов сканирования
+    for (final bottleId in audit.scannedBottleIds) {
+      final bottle = bottlesBox.get(bottleId);
+      if (bottle != null && bottle.isActive) {
+        final cardId = bottle.wineCardId;
+        scannedData[cardId] = (scannedData[cardId] ?? 0) + 1;
+      }
+    }
+
+    // Объединяем все карточки
+    final allCardIds = <String>{};
+    allCardIds.addAll(expectedData.keys);
+    allCardIds.addAll(scannedData.keys);
+
+    // Обрабатываем все позиции
+    for (final cardId in allCardIds) {
+      final expectedCount = expectedData[cardId] ?? 0;
+      final actualCount = scannedData[cardId] ?? 0;
+      final wineCard = cardsBox.get(cardId);
+      
+      if (wineCard == null) continue;
+
+      final expectedLiters = (expectedCount * wineCard.volume) / 1000.0;
+      final actualLiters = (actualCount * wineCard.volume) / 1000.0;
+
+      // Определяем статус строки
+      final status = _getRowStatus(expectedCount, actualCount);
+      
+      rows.add(AuditReportRow(
+        codeNumber: rows.length + 1,
+        wineName: wineCard.name,
+        expectedLiters: expectedLiters,
+        actualLiters: actualLiters,
+        expectedBottles: expectedCount,
+        actualBottles: actualCount,
+        status: status,
+        wineCard: wineCard,
+      ));
+
+      // Суммируем для итогов
+      totalExpectedBottles += expectedCount;
+      totalActualBottles += actualCount;
+      totalExpectedLiters += expectedLiters;
+      totalActualLiters += actualLiters;
+
+      if (expectedCount != actualCount) {
+        discrepancyCount++;
+      }
+    }
+
+    // Сортируем строки по коду товара
+    rows.sort((a, b) => a.codeNumber.compareTo(b.codeNumber));
+
+    // Создаем сводку
+    final summary = AuditReportSummary(
+      totalExpectedBottles: totalExpectedBottles,
+      totalActualBottles: totalActualBottles,
+      totalExpectedLiters: totalExpectedLiters,
+      totalActualLiters: totalActualLiters,
+      discrepancyCount: discrepancyCount,
+      totalPositions: rows.length,
+      accuracyPercentage: _calculateAccuracy(totalExpectedBottles, totalActualBottles),
+    );
+
+    return AuditReport(
+      audit: audit,
+      rows: rows,
+      summary: summary,
+    );
+  }
+
+  /// Определяет статус строки (норма, недостача, излишек)
+  static AuditRowStatus _getRowStatus(int expected, int actual) {
+    if (actual < expected) {
+      return AuditRowStatus.shortage;
+    } else if (actual > expected) {
+      return AuditRowStatus.excess;
+    } else {
+      return AuditRowStatus.match;
+    }
+  }
+
+  /// Рассчитывает процент точности ревизии
+  static double _calculateAccuracy(int expected, int actual) {
+    if (expected == 0) return actual == 0 ? 100.0 : 0.0;
+    final accuracy = (1 - (expected - actual).abs() / expected) * 100;
+    return accuracy.clamp(0.0, 100.0);
+  }
+
+  /// Получает строки только с расхождениями
+  List<AuditReportRow> get discrepancyRows {
+    return rows.where((row) => row.status != AuditRowStatus.match).toList();
+  }
+
+  /// Получает строки с недостачами
+  List<AuditReportRow> get shortageRows {
+    return rows.where((row) => row.status == AuditRowStatus.shortage).toList();
+  }
+
+  /// Получает строки с излишками
+  List<AuditReportRow> get excessRows {
+    return rows.where((row) => row.status == AuditRowStatus.excess).toList();
+  }
+}
+
+/// Строка отчета по ревизии
+class AuditReportRow {
+  final int codeNumber;
+  final String wineName;
+  final double expectedLiters;
+  final double actualLiters;
+  final int expectedBottles;
+  final int actualBottles;
+  final AuditRowStatus status;
+  final WineCard wineCard;
+
+  AuditReportRow({
+    required this.codeNumber,
+    required this.wineName,
+    required this.expectedLiters,
+    required this.actualLiters,
+    required this.expectedBottles,
+    required this.actualBottles,
+    required this.status,
+    required this.wineCard,
+  });
+
+  /// Разница в бутылках (факт - ожидание)
+  int get bottlesDifference => actualBottles - expectedBottles;
+
+  /// Разница в литрах (факт - ожидание)
+  double get litersDifference => actualLiters - expectedLiters;
+
+  /// Процент выполнения по этой позиции
+  double get completionPercentage {
+    if (expectedBottles == 0) return actualBottles == 0 ? 100.0 : 0.0;
+    return (actualBottles / expectedBottles * 100).clamp(0.0, 200.0);
+  }
+}
+
+/// Сводка по отчету ревизии
+class AuditReportSummary {
+  final int totalExpectedBottles;
+  final int totalActualBottles;
+  final double totalExpectedLiters;
+  final double totalActualLiters;
+  final int discrepancyCount;
+  final int totalPositions;
+  final double accuracyPercentage;
+
+  AuditReportSummary({
+    required this.totalExpectedBottles,
+    required this.totalActualBottles,
+    required this.totalExpectedLiters,
+    required this.totalActualLiters,
+    required this.discrepancyCount,
+    required this.totalPositions,
+    required this.accuracyPercentage,
+  });
+
+  /// Общая разница в бутылках
+  int get totalBottlesDifference => totalActualBottles - totalExpectedBottles;
+
+  /// Общая разница в литрах
+  double get totalLitersDifference => totalActualLiters - totalExpectedLiters;
+
+  /// Количество позиций без расхождений
+  int get matchingPositions => totalPositions - discrepancyCount;
+
+  /// Процент позиций с расхождениями
+  double get discrepancyPercentage {
+    if (totalPositions == 0) return 0.0;
+    return (discrepancyCount / totalPositions * 100);
+  }
+}
+
+/// Статус строки отчета
+enum AuditRowStatus {
+  match,    // Совпадение (зеленый или обычный)
+  shortage, // Недостача (красный)
+  excess,   // Излишек (зеленый)
+}
+
+extension AuditRowStatusExtension on AuditRowStatus {
+  /// Получает цвет для статуса
+  String get colorHex {
+    switch (this) {
+      case AuditRowStatus.match:
+        return 'FFFFFF'; // Белый (обычный)
+      case AuditRowStatus.shortage:
+        return 'FFCDD2'; // Светло-красный
+      case AuditRowStatus.excess:
+        return 'C8E6C9'; // Светло-зеленый
+    }
+  }
+
+  /// Получает описание статуса
+  String get description {
+    switch (this) {
+      case AuditRowStatus.match:
+        return 'Совпадение';
+      case AuditRowStatus.shortage:
+        return 'Недостача';
+      case AuditRowStatus.excess:
+        return 'Излишек';
+    }
+  }
+}
