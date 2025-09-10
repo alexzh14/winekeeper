@@ -4,6 +4,7 @@ import 'package:winekeeper/models/audit_session.dart';
 import 'package:winekeeper/models/wine_card.dart';
 import 'package:winekeeper/models/wine_bottle.dart';
 import 'package:winekeeper/screens/barcode_scanner_screen.dart';
+import 'package:winekeeper/core/app_theme.dart';
 
 class AuditDetailScreen extends StatefulWidget {
   final AuditSession audit;
@@ -61,82 +62,55 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
   void _showSyncNotification(Map<String, dynamic> changes) {
     final theme = Theme.of(context);
     final soldCount = (changes['soldBottles'] as Map).length;
-    final removedExpected = changes['removedFromExpected'] as int;
-    final removedScanned = changes['removedFromScanned'] as int;
+    final removedEntriesCount = (changes['removedEntries'] as Map).length;
     
-    String message = '🔄 Обнаружены изменения в винотеке!\n';
-    message += 'Продано бутылок: $soldCount\n';
-    
-    if (removedScanned > 0) {
-      message += 'Удалено из отсканированных: $removedScanned';
-    } else {
-      message += 'Обновлены ожидания: -$removedExpected';
-    }
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: theme.colorScheme.primary,
-        duration: const Duration(seconds: 4),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(
-          label: 'Подробнее',
-          textColor: Colors.white,
-          onPressed: () => _showDetailedChanges(changes),
-        ),
-      ),
-    );
-  }
-
-  /// Показать подробную информацию об изменениях
-  void _showDetailedChanges(Map<String, dynamic> changes) {
-    final theme = Theme.of(context);
-    final soldBottles = changes['soldBottles'] as Map<String, String>;
+    if (soldCount == 0 && removedEntriesCount == 0) return;
     
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: theme.colorScheme.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.sync_alt, color: theme.colorScheme.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Изменения в винотеке',
-              style: TextStyle(color: theme.colorScheme.onSurface),
-            ),
-          ],
+        icon: Icon(
+          Icons.sync,
+          color: theme.colorScheme.primary,
+          size: 28,
+        ),
+        title: const Text(
+          'Ревизия обновлена',
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Во время ревизии были проданы следующие бутылки:',
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
+            if (soldCount > 0) ...[
+              Text(
+                'Проданные бутылки (${soldCount}):',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            ...soldBottles.entries.map((entry) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                children: [
-                  Icon(Icons.remove_circle, 
-                       color: theme.colorScheme.primary, size: 16),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      entry.value, // название карточки
-                      style: TextStyle(color: theme.colorScheme.onSurface),
+              const SizedBox(height: 8),
+              ...(changes['soldBottles'] as Map).entries.map((entry) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.remove_circle, 
+                         color: theme.colorScheme.primary, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        entry.value, // название карточки
+                        style: TextStyle(color: theme.colorScheme.onSurface),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            )),
-            const SizedBox(height: 12),
+                  ],
+                ),
+              )),
+              const SizedBox(height: 12),
+            ],
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
@@ -192,14 +166,7 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
         backgroundColor: theme.colorScheme.surface,
         foregroundColor: theme.colorScheme.onSurface,
         elevation: 0,
-        actions: [
-          if (widget.audit.isActive)
-            IconButton(
-              onPressed: _continueScanning,
-              icon: const Icon(Icons.qr_code_scanner),
-              tooltip: 'Продолжить сканирование',
-            ),
-        ],
+        // УДАЛЕНА ИКОНКА СКАНЕРА ИЗ AppBar
       ),
       body: Column(
         children: [
@@ -234,7 +201,7 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface, // Используем цвет темы вместо Colors.white
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -270,14 +237,14 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
               _buildStatCard(
                 'Время',
                 audit.displayDuration,
-                audit.isActive ? 'идет' : 'финиш',
-                Icons.timer,
+                audit.isActive ? 'в работе' : 'завершено',
+                Icons.access_time,
                 theme.colorScheme.secondary,
               ),
             ],
           ),
           
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           
           // Прогресс-бар
           Column(
@@ -289,16 +256,15 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
                   Text(
                     'Общий прогресс',
                     style: TextStyle(
-                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.onSurface,
                     ),
                   ),
                   Text(
-                    '${audit.totalScanned} из ${audit.totalExpected}',
+                    '${audit.progressPercent.toStringAsFixed(1)}%',
                     style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.primary,
                     ),
                   ),
                 ],
@@ -307,20 +273,50 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
               LinearProgressIndicator(
                 value: audit.progressPercent / 100,
                 backgroundColor: theme.colorScheme.outline.withOpacity(0.2),
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  audit.isActive 
-                    ? theme.colorScheme.primary 
-                    : theme.colorScheme.secondary,
-                ),
+                valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
                 minHeight: 6,
               ),
             ],
           ),
           
-          // Расхождения и проданные бутылки (если есть)
-          if (audit.hasDiscrepancies || audit.unknownBottlesCount > 0 || audit.soldBottlesCount > 0) ...[
+          // Дополнительная информация
+          if (audit.unknownBottlesCount > 0 || audit.lastSyncTime != null) ...[
             const SizedBox(height: 16),
-            _buildDiscrepanciesSummary(),
+            Row(
+              children: [
+                if (audit.unknownBottlesCount > 0) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Неизвестных: ${audit.unknownBottlesCount}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.orange,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (audit.lastSyncTime != null) ...[
+                  Expanded(
+                    child: Text(
+                      'Синхронизация: ${_formatSyncTime(audit.lastSyncTime!)}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
+                      ),
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ],
       ),
@@ -338,144 +334,35 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 8),
+            Icon(icon, color: color, size: 20),
+            const SizedBox(height: 4),
             Text(
               value,
               style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 10,
-                color: theme.colorScheme.onSurfaceVariant,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.onSurface,
               ),
             ),
             Text(
               title,
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onSurface,
+                fontSize: 10,
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 8,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildDiscrepanciesSummary() {
-    final audit = widget.audit;
-    final discrepancies = audit.getDiscrepancies();
-    
-    // Правильный подсчет: считаем общее количество недостающих и лишних бутылок
-    int totalShortage = 0;
-    int totalExcess = 0;
-    
-    for (final discrepancy in discrepancies.values) {
-      if (discrepancy < 0) {
-        totalShortage += (-discrepancy); // превращаем отрицательное в положительное
-      } else if (discrepancy > 0) {
-        totalExcess += discrepancy;
-      }
-    }
-    
-    final theme = Theme.of(context);
-    final warningColor = theme.colorScheme.primary; // Используем primary вместо error для менее агрессивного вида
-    
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: warningColor.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: warningColor.withOpacity(0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Основная информация о расхождениях
-          if (audit.hasDiscrepancies)
-            Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: warningColor, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${audit.discrepanciesCount} расхождений: $totalShortage недостач, $totalExcess излишков',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: warningColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          
-          // Проданные бутылки во время ревизии
-          if (audit.soldBottlesCount > 0) ...[
-            if (audit.hasDiscrepancies) const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.shopping_cart, color: theme.colorScheme.secondary, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Продано во время ревизии: ${audit.soldBottlesCount} бутылок',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.secondary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          
-          // Неизвестные бутылки и последняя синхронизация
-          Row(
-            children: [
-              if (audit.unknownBottlesCount > 0) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.secondary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${audit.unknownBottlesCount} неизв.',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              if (audit.lastSyncTime != null) ...[
-                Expanded(
-                  child: Text(
-                    'Синхронизация: ${_formatSyncTime(audit.lastSyncTime!)}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontStyle: FontStyle.italic,
-                    ),
-                    textAlign: TextAlign.right,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -494,8 +381,6 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
   }
 
   Widget _buildFilterTabs() {
-    final theme = Theme.of(context);
-    
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       child: SingleChildScrollView(
@@ -540,7 +425,7 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
           _filterMode = mode;
         });
       },
-      backgroundColor: theme.colorScheme.surface, // Используем цвет темы
+      backgroundColor: theme.colorScheme.surface,
       selectedColor: theme.colorScheme.primary,
       labelStyle: TextStyle(
         color: isSelected 
@@ -559,7 +444,7 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
     }
     
     return ListView.builder(
-      padding: const EdgeInsets.all(16).copyWith(bottom: 100), // Отступ для кнопок
+      padding: const EdgeInsets.all(16).copyWith(bottom: 120), // Увеличен отступ для двух кнопок
       itemCount: filteredCards.length + 
                  (widget.audit.unknownBottlesCount > 0 && _filterMode == 'all' ? 1 : 0),
       itemBuilder: (context, index) {
@@ -636,37 +521,39 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
     
     final expected = audit.expectedBottles[cardId] ?? 0;
     final found = audit.foundBottles[cardId]?.length ?? 0;
-    final discrepancy = found - expected;
+    final difference = found - expected;
     
-    // Используем цвета темы для статусов
     Color statusColor;
     IconData statusIcon;
     String statusText;
     
-    if (discrepancy == 0) {
-      statusColor = theme.colorScheme.secondary; // Используем secondary для "норма"
+    if (difference == 0) {
+      statusColor = theme.colorScheme.secondary;
       statusIcon = Icons.check_circle;
-      statusText = 'Норма';
-    } else if (discrepancy < 0) {
-      statusColor = theme.colorScheme.primary; // Используем primary для недостач (менее агрессивный цвет)
+      statusText = 'В порядке';
+    } else if (difference < 0) {
+      statusColor = Colors.red;
       statusIcon = Icons.remove_circle;
-      statusText = 'Недостача ${-discrepancy}';
+      statusText = 'Недостача ${-difference}';
     } else {
-      statusColor = theme.colorScheme.secondary; // Используем secondary для излишков
+      statusColor = Colors.orange;
       statusIcon = Icons.add_circle;
-      statusText = 'Излишек +$discrepancy';
+      statusText = 'Излишек +${difference}';
     }
     
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface, // Используем цвет темы
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
+        border: difference != 0 
+          ? Border.all(color: statusColor, width: 1)
+          : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -676,27 +563,29 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
           width: 50,
           height: 50,
           decoration: BoxDecoration(
-            color: theme.colorScheme.primary.withOpacity(0.1),
+            color: AppTheme.getWineColor(card.color).withOpacity(0.2),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(
-            Icons.wine_bar,
-            color: theme.colorScheme.primary,
-            size: 28,
+          child: Center(
+            child: Text(
+              '${card.year}',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                color: AppTheme.getWineColor(card.color),
+              ),
+            ),
           ),
         ),
         title: Text(
           card.name,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 4),
-            Text('${card.country} • ${card.year}'),
+            Text('${card.country} • ${card.color} • ${card.volume}мл'),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -707,11 +596,12 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Text(
                   'Найдено: $found',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
+                    color: theme.colorScheme.onSurface,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -746,20 +636,19 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
   }
 
   Widget _buildUnknownBottlesCard() {
-    final theme = Theme.of(context);
-    final warningColor = theme.colorScheme.primary; // Используем primary вместо error
+    final warningColor = Colors.orange;
     
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface, // Используем цвет темы
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: warningColor.withOpacity(0.3)),
+        border: Border.all(color: warningColor, width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -826,19 +715,20 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
     );
   }
 
+  // ОБНОВЛЕННЫЕ КНОПКИ С ПРАВИЛЬНЫМИ ЦВЕТАМИ
   Widget _buildActiveAuditButtons() {
     final theme = Theme.of(context);
     
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      width: double.infinity,
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          // Кнопка завершения ревизии
+          // Кнопка завершения ревизии - ЗЕЛЕНАЯ ИЗ ТЕМЫ
           Expanded(
             child: FloatingActionButton.extended(
               onPressed: _completeAudit,
-              backgroundColor: theme.colorScheme.secondary, // Используем secondary вместо error
+              backgroundColor: theme.colorScheme.tertiary, // Зеленый цвет из темы
               foregroundColor: Colors.white,
               heroTag: "complete_audit",
               label: const Text(
@@ -848,7 +738,7 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
               icon: const Icon(Icons.check_circle_outline),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           // Кнопка продолжения сканирования
           Expanded(
             child: FloatingActionButton.extended(
@@ -865,21 +755,6 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildContinueButton() {
-    final theme = Theme.of(context);
-    
-    return FloatingActionButton.extended(
-      onPressed: _continueScanning,
-      backgroundColor: theme.colorScheme.primary,
-      foregroundColor: Colors.white,
-      label: const Text(
-        'Продолжить сканирование',
-        style: TextStyle(fontWeight: FontWeight.w600),
-      ),
-      icon: const Icon(Icons.qr_code_scanner),
     );
   }
 
@@ -905,41 +780,28 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
     final audit = widget.audit;
     final theme = Theme.of(context);
     
-    if (audit == null || !audit.isActive) return;
+    if (!audit.isActive) return;
 
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: theme.colorScheme.surface, // Используем цвет темы
+        backgroundColor: theme.colorScheme.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
+        title: const Text(
           'Завершить ревизию?',
-          style: TextStyle(color: theme.colorScheme.onSurface),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Отсканировано: ${audit.totalScanned} из ${audit.totalExpected} бутылок',
-              style: TextStyle(color: theme.colorScheme.onSurface),
-            ),
-            Text(
-              'Прогресс: ${audit.progressPercent.toStringAsFixed(1)}%',
-              style: TextStyle(color: theme.colorScheme.onSurface),
-            ),
+            Text('Отсканировано: ${audit.totalFoundBottles} из ${audit.totalExpected} бутылок'),
+            Text('Прогресс: ${audit.progressPercent.toStringAsFixed(1)}%'),
             if (audit.unknownBottlesCount > 0) ...[
               const SizedBox(height: 8),
               Text(
                 '⚠️ Найдено ${audit.unknownBottlesCount} неизвестных бутылок',
-                style: TextStyle(color: theme.colorScheme.primary), // Используем primary
-              ),
-            ],
-            if (audit.hasDiscrepancies) ...[
-              const SizedBox(height: 8),
-              Text(
-                '⚠️ Обнаружены расхождения в ${audit.discrepanciesCount} карточках',
-                style: TextStyle(color: theme.colorScheme.primary), // Используем primary
+                style: const TextStyle(color: Colors.orange),
               ),
             ],
           ],
@@ -947,12 +809,12 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Отменить'),
+            child: const Text('Продолжить'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: theme.colorScheme.secondary, // Используем secondary
+              backgroundColor: theme.colorScheme.secondary,
             ),
             child: const Text('Завершить', style: TextStyle(color: Colors.white)),
           ),
@@ -966,18 +828,24 @@ class _AuditDetailScreenState extends State<AuditDetailScreen> {
       await auditBox.put(audit.id, audit);
 
       if (mounted) {
-        // Возвращаемся к списку ревизий
         Navigator.pop(context);
-        
-        // Показываем уведомление
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('✅ Ревизия завершена!\nРезультаты сохранены'),
-            backgroundColor: theme.colorScheme.secondary, // Используем secondary для успеха
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        _showMessage('✅ Ревизия завершена!\nРезультаты сохранены');
       }
+    }
+  }
+
+  void _showMessage(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
     }
   }
 }
